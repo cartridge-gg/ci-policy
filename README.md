@@ -36,3 +36,5 @@ bar; it is not a guarantee.
 ## Tests
 
     python3 tests/test_gate.py
+
+A change to this repository always needs a human approval, whatever it touches.
