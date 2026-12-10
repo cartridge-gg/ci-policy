@@ -3,8 +3,12 @@ name: pr-security-review
 # Required on every default branch by an organisation ruleset. It runs from
 # this repository at a fixed ref, so a pull request cannot change it.
 # It never checks out or executes the pull request's code.
+# The trigger is pull_request, not pull_request_target: GitHub blocks the
+# latter on public repositories by default, and a ruleset workflow is read
+# from this repository whichever is used. A pull request from a fork gets no
+# secrets, so its model review cannot run and it falls to a human.
 on:
-  pull_request_target:
+  pull_request:
 
 permissions:
   contents: read
