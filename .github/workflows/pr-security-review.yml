@@ -8,7 +8,7 @@ name: pr-security-review
 # none, the review runs on the pull request at each push.
 # Queue runs belong to the base repository, so pull requests from forks are
 # reviewed with the same key there. A fork's pull request run gets no secrets,
-# so without a queue its model review cannot run and it falls to a human.
+# so without a queue its model review cannot run and it needs a listed approver.
 #
 # GitHub only accepts a required workflow that also triggers on pull_request.
 on:
@@ -57,8 +57,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 review/gate.py classify
 
-      - name: Human approval for protected changes
-        if: steps.classify.outputs.route == 'human'
+      - name: Approver, for changes the model cannot review
+        if: steps.classify.outputs.route == 'approver'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 review/gate.py approved
@@ -70,6 +70,9 @@ jobs:
         uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
         with:
           openai-api-key: ${{ secrets.PR_REVIEW_OPENAI_API_KEY }}
+          # Pinned: an unpinned install takes whatever was published last,
+          # and a release whose platform package is not up yet breaks the gate.
+          codex-version: 0.175.0
           model: gpt-6-astra
           effort: medium
           sandbox: read-only
@@ -88,7 +91,7 @@ jobs:
               "additionalProperties": false
             }
 
-      - name: Model verdict, or a human approval instead
+      - name: Model verdict, or an approver instead
         if: steps.classify.outputs.route == 'model'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}

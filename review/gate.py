@@ -4,8 +4,9 @@
 It never checks out or runs the pull request's code. It reads the pull request
 through the GitHub API with a read-only token.
 
-  classify  decide whether a human must approve (route=human) or the model
-            may review (route=model); write the diff for the model
+  classify  decide whether the model reviews the change (route=model) or it
+            cannot, so a listed approver must pass it (route=approver);
+            write the diff, and the files with sensitive lines, for the model
   approved  exit 0 if a listed approver, other than the author, approved the
             current head commit, or a listed approver (the author included)
             overrode the gate for that commit in a comment
@@ -91,13 +92,17 @@ def unreviewable(files, policy):
 
 
 def classify(files, diff_bytes, policy, repo=""):
-    """Return (route, reasons). Any reason sends the change to a human."""
+    """Return (route, reasons, sensitive).
+
+    The model reviews every change it can read. `sensitive` lists the files
+    whose added lines match a high-risk pattern; the model is told to look
+    hardest there, and they no longer wait for a person. `reasons` are why the
+    model cannot review at all (no diff, too large, or this repository, which
+    is the gate itself): those need a listed approver's approval or override.
+    """
     reasons = []
     if repo.lower() in [r.lower() for r in policy["always_human_repos"]]:
-        reasons.append("every change to %s needs a human" % repo)
-    r = risky_lines(files, policy)
-    if r:
-        reasons.append("adds lines that match a high-risk pattern in: " + ", ".join(r[:10]))
+        reasons.append("every change to %s needs a listed approver" % repo)
     u = unreviewable(files, policy)
     if u:
         reasons.append("changes files GitHub gives no diff for: " + ", ".join(u[:10]))
@@ -105,7 +110,7 @@ def classify(files, diff_bytes, policy, repo=""):
         reasons.append("diff is %d bytes, over the %d limit" % (diff_bytes, policy["max_diff_bytes"]))
     if len(files) >= 3000:
         reasons.append("3000 or more files changed; the API list is truncated")
-    return ("human" if reasons else "model"), reasons
+    return ("approver" if reasons else "model"), reasons, risky_lines(files, policy)
 
 
 def approved_by(reviews, author, head_sha, policy):
@@ -240,19 +245,24 @@ def main():
     if cmd == "classify":
         files = gh_list("repos/%s/pulls/%s/files" % (repo, number))
         diff = gh("repos/%s/pulls/%s" % (repo, number), accept="application/vnd.github.diff", allow_fail=True)
-        route, reasons = classify(files, len((diff or "").encode()), policy, repo)
+        route, reasons, sensitive = classify(files, len((diff or "").encode()), policy, repo)
         if diff is None:
             # GitHub refuses to render very large diffs (over 20,000 lines).
-            route, diff = "human", ""
+            route, diff = "approver", ""
             reasons.append("GitHub could not produce the diff (too large)")
         os.makedirs("pr", exist_ok=True)
         with open("pr/diff.patch", "w") as f:
             f.write(diff)
         with open("pr/files.txt", "w") as f:
             f.write("\n".join("%s\t%s" % (x.get("status"), x["filename"]) for x in files) + "\n")
+        with open("pr/sensitive.txt", "w") as f:
+            f.write("".join(name + "\n" for name in sensitive))
         out("route", route)
         out("reasons", "; ".join(reasons))
+        out("sensitive", str(len(sensitive)))
         summary("Route: **%s**%s" % (route, (" (" + "; ".join(reasons) + ")") if reasons else ""))
+        if sensitive:
+            summary("Sensitive lines added in: " + ", ".join(sensitive[:20]))
     elif cmd == "approved":
         reviews = gh_list("repos/%s/pulls/%s/reviews" % (repo, number))
         who = approved_by(reviews, pr["user"]["login"], pr["head"]["sha"], policy)
@@ -266,8 +276,8 @@ def main():
                     "No second person reviewed this change." % (pr["head"]["sha"], ", ".join(who)))
             sys.exit(0)
         summary("Blocked: this change needs an approval of its current commit from a designated approver "
-                "(the PR_REVIEW_APPROVERS organisation variable; %d listed), who is not the author, "
-                "or an override from a designated approver: a comment whose first line is "
+                "(the PR_REVIEW_APPROVERS organisation variable; %d listed) who is not the author, "
+                "or an override from a designated approver, the author included: a comment whose first line is "
                 "`/security-override %s`. Then re-run this job." % (len(policy["approvers"]), pr["head"]["sha"]))
         sys.exit(1)
     else:

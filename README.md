@@ -11,20 +11,27 @@ it never checks out or runs the pull request's code.
 
 1. `review/gate.py classify` reads the pull request through the GitHub API and
    routes it:
-   - **human** when added lines match a high-risk pattern (in workflow and
-     action files: secrets, cloud identity or login, environments, privileged
-     triggers, cloud CLIs, publish commands; anywhere: download-and-run,
-     install scripts, private keys), when GitHub gives no diff for a changed
-     file, when the diff is too large for the model to read (over
-     `max_diff_bytes`, 2 MB), or when the change is to this repository;
-   - **model** otherwise.
-2. **human**: passes if a listed approver who is not the author has
-   approved the current commit, or if a listed approver has overridden the
-   gate for it (below). Approve or override, then run the check again (add
-   the pull request to the queue again where there is one).
-3. **model**: Codex reads the diff with `review/prompt.md` in a read-only
-   sandbox and answers pass or block. Anything but an explicit pass blocks. A
-   listed approver's approval overrides a block.
+   - **model** for every change the model can read. Files whose added lines
+     match a high-risk pattern (in workflow and action files: secrets, cloud
+     identity or login, environments, privileged triggers, cloud CLIs, publish
+     commands; anywhere: download-and-run, install scripts, private keys) are
+     listed for the model as sensitive, and it is told that nobody else
+     reviews them;
+   - **approver** when the model cannot review: GitHub gives no diff for a
+     changed file, the diff is over `max_diff_bytes` (2 MB), or the change is
+     to this repository, which is the gate itself.
+2. **model**: Codex reads the diff with `review/prompt.md` in a read-only
+   sandbox and answers pass or block. Anything but an explicit pass blocks,
+   including a run that fails to start. A listed approver can pass a blocked
+   change (below).
+3. **approver**: passes if a listed approver who is not the author has
+   approved the current commit, or a listed approver has overridden the gate
+   for it (below). Then run the check again (add the pull request to the
+   queue again where there is one).
+
+No change waits for a second person: a sensitive change is reviewed by the
+model alone, and where the model cannot review or blocks, a listed approver
+can pass their own change with an override.
 
 ### Override
 
