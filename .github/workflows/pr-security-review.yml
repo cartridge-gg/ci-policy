@@ -44,7 +44,9 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: cartridge-gg/ci-policy
-          ref: main
+          # The commit this workflow file was read from, so the script and the
+          # workflow always come from the same version of this repository.
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
 
       - name: Classify the change
