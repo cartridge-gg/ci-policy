@@ -196,6 +196,16 @@ def main():
         ok, why = model_passes(open(sys.argv[2]).read() if len(sys.argv) > 2 else os.environ.get("MODEL_OUTPUT", ""))
         summary(("Passed: " if ok else "Blocked: ") + why)
         sys.exit(0 if ok else 1)
+    if cmd == "where":
+        # Review in the merge queue where the base branch has one; otherwise
+        # review the pull request itself, so no repository goes unreviewed.
+        repo, base = os.environ["REPO"], os.environ["BASE_REF"]
+        rules = json.loads(gh("repos/%s/rules/branches/%s" % (repo, base)))
+        queued = any(r.get("type") == "merge_queue" for r in rules)
+        out("review_here", "false" if queued else "true")
+        summary("The base branch %s a merge queue; the review runs %s." % (
+            "has" if queued else "has no", "when this enters the queue" if queued else "on this pull request"))
+        return
     repo, number = os.environ["REPO"], os.environ.get("PR_NUMBER") or pr_from_event()
     pr = json.loads(gh("repos/%s/pulls/%s" % (repo, number)))
     if cmd == "classify":
