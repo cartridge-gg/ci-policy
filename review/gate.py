@@ -203,8 +203,9 @@ def main():
         rules = json.loads(gh("repos/%s/rules/branches/%s" % (repo, base)))
         queued = any(r.get("type") == "merge_queue" for r in rules)
         out("review_here", "false" if queued else "true")
-        summary("The base branch %s a merge queue; the review runs %s." % (
-            "has" if queued else "has no", "when this enters the queue" if queued else "on this pull request"))
+        summary("The base branch %s; the review runs %s." % (
+            "has a merge queue" if queued else "has no merge queue",
+            "when this enters the queue" if queued else "on this pull request"))
         return
     repo, number = os.environ["REPO"], os.environ.get("PR_NUMBER") or pr_from_event()
     pr = json.loads(gh("repos/%s/pulls/%s" % (repo, number)))
