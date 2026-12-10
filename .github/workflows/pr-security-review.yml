@@ -3,15 +3,14 @@ name: pr-security-review
 # Required on every default branch by an organisation ruleset. It runs from
 # this repository at a fixed ref, so a pull request cannot change it.
 # It never checks out or executes the pull request's code.
-# It runs when a pull request enters the merge queue, once per queue entry,
-# never on pushes to the pull request. Every repository's default branch
-# requires the merge queue, so nothing reaches it without this review.
+# Where the base branch has a merge queue, the review runs once per queue
+# entry and the pull request's own run passes without reviewing. Where it has
+# none, the review runs on the pull request at each push.
 # Queue runs belong to the base repository, so pull requests from forks are
-# reviewed with the same key.
+# reviewed with the same key there. A fork's pull request run gets no secrets,
+# so without a queue its model review cannot run and it falls to a human.
 #
 # GitHub only accepts a required workflow that also triggers on pull_request.
-# On a pull request it passes without reviewing anything, so the pull request
-# can enter the queue; the review itself runs on the queue entry.
 on:
   pull_request:
   merge_group:
@@ -35,12 +34,7 @@ jobs:
       REPO: ${{ github.repository }}
       APPROVERS: ${{ vars.PR_REVIEW_APPROVERS }}
     steps:
-      - name: Pull request (reviewed when it enters the merge queue)
-        if: github.event_name != 'merge_group'
-        run: echo "The review runs when this pull request enters the merge queue."
-
       - name: Check out the policy (never the pull request)
-        if: github.event_name == 'merge_group'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: cartridge-gg/ci-policy
@@ -49,13 +43,24 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
 
+      - name: Where to review
+        id: where
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: python3 review/gate.py where
+
       - name: Classify the change
         id: classify
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || steps.where.outputs.review_here == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 review/gate.py classify
 
       - name: Human approval for protected changes
         if: steps.classify.outputs.route == 'human'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 review/gate.py approved
 
       - name: Model review
@@ -85,6 +90,8 @@ jobs:
 
       - name: Model verdict, or a human approval instead
         if: steps.classify.outputs.route == 'model'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           touch pr/verdict.json
           python3 review/gate.py verdict pr/verdict.json || python3 review/gate.py approved

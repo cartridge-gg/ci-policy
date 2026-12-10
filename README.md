@@ -2,8 +2,9 @@
 
 The pull request security gate for `cartridge-gg`. An organisation ruleset
 requires `.github/workflows/pr-security-review.yml` to pass on every default
-branch, and every default branch requires a merge queue: the gate runs when a
-pull request enters the queue, once per entry. It runs from this repository, so a pull request cannot change it, and
+branch. Where the branch has a merge queue, the gate runs when a pull request
+enters the queue, once per entry; where it has none, it runs on the pull
+request at each push. It runs from this repository, so a pull request cannot change it, and
 it never checks out or runs the pull request's code.
 
 ## What it does
