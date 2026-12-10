@@ -8,7 +8,12 @@ name: pr-security-review
 # requires the merge queue, so nothing reaches it without this review.
 # Queue runs belong to the base repository, so pull requests from forks are
 # reviewed with the same key.
+#
+# GitHub only accepts a required workflow that also triggers on pull_request.
+# On a pull request it passes without reviewing anything, so the pull request
+# can enter the queue; the review itself runs on the queue entry.
 on:
+  pull_request:
   merge_group:
 
 permissions:
@@ -16,7 +21,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: pr-security-review-${{ github.repository }}-${{ github.event.merge_group.head_ref }}
+  group: pr-security-review-${{ github.repository }}-${{ github.event.merge_group.head_ref || github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -30,7 +35,12 @@ jobs:
       REPO: ${{ github.repository }}
       APPROVERS: ${{ vars.PR_REVIEW_APPROVERS }}
     steps:
+      - name: Pull request (reviewed when it enters the merge queue)
+        if: github.event_name != 'merge_group'
+        run: echo "The review runs when this pull request enters the merge queue."
+
       - name: Check out the policy (never the pull request)
+        if: github.event_name == 'merge_group'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: cartridge-gg/ci-policy
@@ -39,6 +49,7 @@ jobs:
 
       - name: Classify the change
         id: classify
+        if: github.event_name == 'merge_group'
         run: python3 review/gate.py classify
 
       - name: Human approval for protected changes
