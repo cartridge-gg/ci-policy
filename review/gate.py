@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Pull request security gate. Standard library only.
+
+It never checks out or runs the pull request's code. It reads the pull request
+through the GitHub API with a read-only token.
+
+  classify  decide whether a human must approve (route=human) or the model
+            may review (route=model); write the diff for the model
+  approved  exit 0 if a listed approver, other than the author, approved the
+            current head commit
+  verdict   exit 0 only if the model's JSON says {"verdict": "pass"}
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_policy():
+    with open(os.path.join(HERE, "policy.json")) as f:
+        policy = json.load(f)
+    # The approver list is an organisation Actions variable, not a file here:
+    # a pull request cannot change it. Empty means nobody can approve.
+    policy["approvers"] = [a.strip() for a in os.environ.get("APPROVERS", "").split(",") if a.strip()]
+    return policy
+
+
+def glob_to_regex(glob):
+    out, i = "", 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out += "(?:.*/)?"
+            i += 3
+        elif glob.startswith("**", i):
+            out += ".*"
+            i += 2
+        elif glob[i] == "*":
+            out += "[^/]*"
+            i += 1
+        elif glob[i] == "?":
+            out += "[^/]"
+            i += 1
+        else:
+            out += re.escape(glob[i])
+            i += 1
+    return re.compile("^" + out + "$")
+
+
+def matches_any(path, globs):
+    return any(glob_to_regex(g).match(path) for g in globs)
+
+
+def added_lines(patch):
+    return [l for l in (patch or "").split("\n") if l.startswith("+") and not l.startswith("+++")]
+
+
+def risky_lines(files, policy):
+    """Files whose added lines match a high-risk pattern.
+
+    Some patterns apply everywhere. The automation patterns (secrets, cloud
+    identity, privileged triggers) apply only to workflow and action files,
+    where they have effect; the same words in a document do nothing.
+    """
+    anywhere = [re.compile(r) for r in policy["risky_added_lines_anywhere"]]
+    automation = [re.compile(r) for r in policy["risky_added_lines_in_automation"]]
+    hits = []
+    for f in files:
+        names = [f["filename"]] + ([f["previous_filename"]] if f.get("previous_filename") else [])
+        regs = anywhere + (automation if any(matches_any(n, policy["automation_paths"]) for n in names) else [])
+        if any(r.search(line) for line in added_lines(f.get("patch")) for r in regs):
+            hits.append(f["filename"])
+    return sorted(set(hits))
+
+
+def unreviewable(files, policy):
+    ok = set(policy["no_patch_ok_extensions"])
+    out = []
+    for f in files:
+        if f.get("status") == "removed" or f.get("patch"):
+            continue
+        if f.get("status") == "renamed" and f.get("changes", 0) == 0:
+            continue
+        ext = f["filename"].rsplit(".", 1)[-1].lower() if "." in f["filename"] else ""
+        if ext not in ok:
+            out.append(f["filename"])
+    return sorted(out)
+
+
+def classify(files, diff_bytes, policy, repo=""):
+    """Return (route, reasons). Any reason sends the change to a human."""
+    reasons = []
+    if repo.lower() in [r.lower() for r in policy["always_human_repos"]]:
+        reasons.append("every change to %s needs a human" % repo)
+    r = risky_lines(files, policy)
+    if r:
+        reasons.append("adds lines that match a high-risk pattern in: " + ", ".join(r[:10]))
+    u = unreviewable(files, policy)
+    if u:
+        reasons.append("changes files GitHub gives no diff for: " + ", ".join(u[:10]))
+    if diff_bytes > policy["max_diff_bytes"]:
+        reasons.append("diff is %d bytes, over the %d limit" % (diff_bytes, policy["max_diff_bytes"]))
+    if len(files) >= 3000:
+        reasons.append("3000 or more files changed; the API list is truncated")
+    return ("human" if reasons else "model"), reasons
+
+
+def approved_by(reviews, author, head_sha, policy):
+    """Approvers whose latest review is an approval of the current head."""
+    allowed = {a.lower() for a in policy["approvers"]}
+    latest = {}
+    for rv in reviews:
+        user = ((rv.get("user") or {}).get("login") or "").lower()
+        if rv.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[user] = rv
+    return sorted(
+        u for u, rv in latest.items()
+        if u in allowed and u != author.lower()
+        and rv["state"] == "APPROVED" and rv.get("commit_id") == head_sha
+    )
+
+
+def model_passes(text):
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return False, "the model did not return JSON"
+    if not isinstance(data, dict) or data.get("verdict") != "pass":
+        why = data.get("reasons") if isinstance(data, dict) else None
+        return False, "the model did not pass the change: %s" % (why or "no reason given")
+    return True, "the model found nothing malicious"
+
+
+# ---- GitHub access (read-only) ----
+
+def gh(path, accept=None, paginate=False, allow_fail=False):
+    cmd = ["gh", "api", path]
+    if accept:
+        cmd += ["-H", "Accept: " + accept]
+    if paginate:
+        cmd += ["--paginate", "--slurp"]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode:
+        if allow_fail:
+            return None
+        sys.exit("GitHub API call failed for %s: %s" % (path, res.stderr[:300]))
+    return res.stdout
+
+
+def gh_list(path):
+    pages = json.loads(gh(path + ("&" if "?" in path else "?") + "per_page=100", paginate=True))
+    return [item for page in pages for item in page]
+
+
+def out(key, value):
+    target = os.environ.get("GITHUB_OUTPUT")
+    if target:
+        with open(target, "a") as f:
+            f.write("%s<<__EOF__\n%s\n__EOF__\n" % (key, value))
+    print("%s=%s" % (key, value))
+
+
+def summary(text):
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if target:
+        with open(target, "a") as f:
+            f.write(text + "\n")
+    print(text)
+
+
+def main():
+    cmd = sys.argv[1]
+    policy = load_policy()
+    if cmd == "verdict":
+        ok, why = model_passes(open(sys.argv[2]).read() if len(sys.argv) > 2 else os.environ.get("MODEL_OUTPUT", ""))
+        summary(("Passed: " if ok else "Blocked: ") + why)
+        sys.exit(0 if ok else 1)
+    repo, number = os.environ["REPO"], os.environ["PR_NUMBER"]
+    pr = json.loads(gh("repos/%s/pulls/%s" % (repo, number)))
+    if cmd == "classify":
+        files = gh_list("repos/%s/pulls/%s/files" % (repo, number))
+        diff = gh("repos/%s/pulls/%s" % (repo, number), accept="application/vnd.github.diff", allow_fail=True)
+        route, reasons = classify(files, len((diff or "").encode()), policy, repo)
+        if diff is None:
+            # GitHub refuses to render very large diffs (over 20,000 lines).
+            route, diff = "human", ""
+            reasons.append("GitHub could not produce the diff (too large)")
+        os.makedirs("pr", exist_ok=True)
+        with open("pr/diff.patch", "w") as f:
+            f.write(diff)
+        with open("pr/files.txt", "w") as f:
+            f.write("\n".join("%s\t%s" % (x.get("status"), x["filename"]) for x in files) + "\n")
+        out("route", route)
+        out("reasons", "; ".join(reasons))
+        summary("Route: **%s**%s" % (route, (" (" + "; ".join(reasons) + ")") if reasons else ""))
+    elif cmd == "approved":
+        reviews = gh_list("repos/%s/pulls/%s/reviews" % (repo, number))
+        who = approved_by(reviews, pr["user"]["login"], pr["head"]["sha"], policy)
+        if who:
+            summary("Passed: approved at the current commit by " + ", ".join(who))
+            sys.exit(0)
+        summary("Blocked: this change needs an approval of its current commit from a designated approver "
+                "(the PR_REVIEW_APPROVERS organisation variable; %d listed), who is not the author. "
+                "After approving, re-run this job." % len(policy["approvers"]))
+        sys.exit(1)
+    else:
+        sys.exit("unknown command " + cmd)
+
+
+if __name__ == "__main__":
+    main()

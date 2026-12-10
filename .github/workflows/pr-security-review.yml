@@ -1,0 +1,73 @@
+name: pr-security-review
+
+# Required on every default branch by an organisation ruleset. It runs from
+# this repository at a fixed ref, so a pull request cannot change it.
+# It never checks out or executes the pull request's code.
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-security-review-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: pr-security-review
+    # openai/codex-action's sudo drop does not work on ubuntu-26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      APPROVERS: ${{ vars.PR_REVIEW_APPROVERS }}
+    steps:
+      - name: Check out the policy (never the pull request)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: cartridge-gg/ci-policy
+          ref: main
+          persist-credentials: false
+
+      - name: Classify the change
+        id: classify
+        run: python3 review/gate.py classify
+
+      - name: Human approval for protected changes
+        if: steps.classify.outputs.route == 'human'
+        run: python3 review/gate.py approved
+
+      - name: Model review
+        id: codex
+        if: steps.classify.outputs.route == 'model'
+        continue-on-error: true
+        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
+        with:
+          openai-api-key: ${{ secrets.PR_REVIEW_OPENAI_API_KEY }}
+          model: gpt-6-astra
+          effort: medium
+          sandbox: read-only
+          allow-users: "*"
+          allow-bot-users: joystick-gg[bot]
+          prompt-file: review/prompt.md
+          output-file: pr/verdict.json
+          output-schema: |
+            {
+              "type": "object",
+              "properties": {
+                "verdict": { "type": "string", "enum": ["pass", "block"] },
+                "reasons": { "type": "array", "items": { "type": "string" } }
+              },
+              "required": ["verdict", "reasons"],
+              "additionalProperties": false
+            }
+
+      - name: Model verdict, or a human approval instead
+        if: steps.classify.outputs.route == 'model'
+        run: |
+          touch pr/verdict.json
+          python3 review/gate.py verdict pr/verdict.json || python3 review/gate.py approved

@@ -1,0 +1,69 @@
+{
+  "max_diff_bytes": 400000,
+  "always_human_repos": [
+    "cartridge-gg/ci-policy"
+  ],
+  "automation_paths": [
+    ".github/**",
+    "**/action.yml",
+    "**/action.yaml"
+  ],
+  "risky_added_lines_in_automation": [
+    "secrets\\s*[.\\[]",
+    "toJSON\\(\\s*secrets",
+    "secrets:\\s*inherit",
+    "id-token:\\s*write",
+    "workload_identity_provider",
+    "service_account",
+    "pull_request_target",
+    "workflow_run",
+    "^\\+\\s*environment:",
+    "permissions:\\s*write-all",
+    "ACTIONS_(ID_TOKEN|RUNTIME)_",
+    "GITHUB_TOKEN|github\\.token",
+    "self-hosted",
+    "google-github-actions/(auth|get-gke-credentials)",
+    "aws-actions/configure-aws-credentials",
+    "azure/login",
+    "docker/login-action",
+    "\\b(gcloud|gsutil|kubectl|helm|aws|az|terraform|bq)\\s",
+    "Authorization:\\s*(Bearer|Basic|token)",
+    "googleapis\\.com|amazonaws\\.com",
+    "\\bssh(-agent|-add|pass)?\\s|\\bscp\\s",
+    "(npm|pnpm|yarn|cargo|twine|gem)\\s+publish",
+    "gh\\s+(secret|api|auth|workflow|run)\\b"
+  ],
+  "risky_added_lines_anywhere": [
+    "(curl|wget)[^\\n|]*\\|\\s*(sudo\\s+)?(ba|z)?sh",
+    "base64\\s+(-d|--decode)[^\\n|]*\\|\\s*(ba|z)?sh",
+    "\\beval\\s*\\(\\s*(atob|Buffer\\.from)",
+    "\"(postinstall|preinstall|prepare|install)\"\\s*:",
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----"
+  ],
+  "no_patch_ok_extensions": [
+    "png",
+    "jpg",
+    "jpeg",
+    "webp",
+    "gif",
+    "svg",
+    "ico",
+    "mp3",
+    "wav",
+    "ogg",
+    "m4a",
+    "mp4",
+    "mov",
+    "webm",
+    "ttf",
+    "otf",
+    "woff",
+    "woff2",
+    "pdf",
+    "glb",
+    "ktx2",
+    "astc",
+    "car",
+    "lock"
+  ]
+}
