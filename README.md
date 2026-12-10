@@ -2,7 +2,8 @@
 
 The pull request security gate for `cartridge-gg`. An organisation ruleset
 requires `.github/workflows/pr-security-review.yml` to pass on every default
-branch. It runs from this repository, so a pull request cannot change it, and
+branch, and every default branch requires a merge queue: the gate runs when a
+pull request enters the queue, once per entry. It runs from this repository, so a pull request cannot change it, and
 it never checks out or runs the pull request's code.
 
 ## What it does
@@ -17,7 +18,8 @@ it never checks out or runs the pull request's code.
      repository;
    - **model** otherwise.
 2. **human**: passes only if a listed approver who is not the author has
-   approved the current commit. Approve, then re-run the job.
+   approved the current commit. Approve, then add the pull request to the
+   queue again.
 3. **model**: Codex reads the diff with `review/prompt.md` in a read-only
    sandbox and answers pass or block. Anything but an explicit pass blocks. A
    listed approver's approval overrides a block.

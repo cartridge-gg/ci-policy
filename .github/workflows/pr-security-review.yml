@@ -3,19 +3,20 @@ name: pr-security-review
 # Required on every default branch by an organisation ruleset. It runs from
 # this repository at a fixed ref, so a pull request cannot change it.
 # It never checks out or executes the pull request's code.
-# The trigger is pull_request, not pull_request_target: GitHub blocks the
-# latter on public repositories by default, and a ruleset workflow is read
-# from this repository whichever is used. A pull request from a fork gets no
-# secrets, so its model review cannot run and it falls to a human.
+# It runs when a pull request enters the merge queue, once per queue entry,
+# never on pushes to the pull request. Every repository's default branch
+# requires the merge queue, so nothing reaches it without this review.
+# Queue runs belong to the base repository, so pull requests from forks are
+# reviewed with the same key.
 on:
-  pull_request:
+  merge_group:
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: pr-security-review-${{ github.repository }}-${{ github.event.pull_request.number }}
+  group: pr-security-review-${{ github.repository }}-${{ github.event.merge_group.head_ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +28,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
       APPROVERS: ${{ vars.PR_REVIEW_APPROVERS }}
     steps:
       - name: Check out the policy (never the pull request)

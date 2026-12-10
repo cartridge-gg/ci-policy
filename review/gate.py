@@ -133,6 +133,25 @@ def model_passes(text):
     return True, "the model found nothing malicious"
 
 
+def pr_number_from_queue_ref(ref):
+    """The pull request a merge queue entry is for.
+
+    GitHub names the entry's branch gh-readonly-queue/<base>/pr-<number>-<sha>.
+    """
+    m = re.match(r"^(?:refs/heads/)?gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]{40}$", ref or "")
+    return m.group(1) if m else None
+
+
+def pr_from_event():
+    path = os.environ.get("GITHUB_EVENT_PATH")
+    event = json.load(open(path)) if path else {}
+    group = event.get("merge_group") or {}
+    number = pr_number_from_queue_ref(group.get("head_ref"))
+    if not number:
+        sys.exit("cannot tell which pull request this run is for")
+    return number
+
+
 # ---- GitHub access (read-only) ----
 
 def gh(path, accept=None, paginate=False, allow_fail=False):
@@ -177,7 +196,7 @@ def main():
         ok, why = model_passes(open(sys.argv[2]).read() if len(sys.argv) > 2 else os.environ.get("MODEL_OUTPUT", ""))
         summary(("Passed: " if ok else "Blocked: ") + why)
         sys.exit(0 if ok else 1)
-    repo, number = os.environ["REPO"], os.environ["PR_NUMBER"]
+    repo, number = os.environ["REPO"], os.environ.get("PR_NUMBER") or pr_from_event()
     pr = json.loads(gh("repos/%s/pulls/%s" % (repo, number)))
     if cmd == "classify":
         files = gh_list("repos/%s/pulls/%s/files" % (repo, number))
