@@ -3,19 +3,25 @@ name: pr-security-review
 # Required on every default branch by an organisation ruleset. It runs from
 # this repository at a fixed ref, so a pull request cannot change it.
 # It never checks out or executes the pull request's code.
-# The trigger is pull_request, not pull_request_target: GitHub blocks the
-# latter on public repositories by default, and a ruleset workflow is read
-# from this repository whichever is used. A pull request from a fork gets no
-# secrets, so its model review cannot run and it falls to a human.
+# It runs when a pull request enters the merge queue, once per queue entry,
+# never on pushes to the pull request. Every repository's default branch
+# requires the merge queue, so nothing reaches it without this review.
+# Queue runs belong to the base repository, so pull requests from forks are
+# reviewed with the same key.
+#
+# GitHub only accepts a required workflow that also triggers on pull_request.
+# On a pull request it passes without reviewing anything, so the pull request
+# can enter the queue; the review itself runs on the queue entry.
 on:
   pull_request:
+  merge_group:
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: pr-security-review-${{ github.repository }}-${{ github.event.pull_request.number }}
+  group: pr-security-review-${{ github.repository }}-${{ github.event.merge_group.head_ref || github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -27,18 +33,25 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
       APPROVERS: ${{ vars.PR_REVIEW_APPROVERS }}
     steps:
+      - name: Pull request (reviewed when it enters the merge queue)
+        if: github.event_name != 'merge_group'
+        run: echo "The review runs when this pull request enters the merge queue."
+
       - name: Check out the policy (never the pull request)
+        if: github.event_name == 'merge_group'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: cartridge-gg/ci-policy
-          ref: main
+          # The commit this workflow file was read from, so the script and the
+          # workflow always come from the same version of this repository.
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
 
       - name: Classify the change
         id: classify
+        if: github.event_name == 'merge_group'
         run: python3 review/gate.py classify
 
       - name: Human approval for protected changes

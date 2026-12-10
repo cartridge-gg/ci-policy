@@ -55,6 +55,14 @@ checks.update({
  'verdict prose': gate.model_passes('Looks good, pass!')[0] is False,
  'verdict wrong shape': gate.model_passes('["pass"]')[0] is False,
 })
+q = gate.pr_number_from_queue_ref
+S40 = 'a' * 40
+checks.update({
+ 'queue ref -> pr number': q('refs/heads/gh-readonly-queue/main/pr-123-' + S40) == '123',
+ 'queue ref without refs/heads': q('gh-readonly-queue/release/v2/pr-7-' + S40) == '7',
+ 'non-queue ref -> none': q('refs/heads/pr-123-' + S40) is None,
+ 'short sha -> none': q('gh-readonly-queue/main/pr-1-abc') is None,
+})
 bad = [k for k, v in checks.items() if not v]
 print(len(checks) - len(bad), 'of', len(checks), 'passed'); print('FAILED:', bad) if bad else None
 sys.exit(1 if bad else 0)
