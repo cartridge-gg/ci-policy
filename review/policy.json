@@ -1,5 +1,5 @@
 {
-  "max_diff_bytes": 400000,
+  "max_diff_bytes": 2000000,
   "always_human_repos": [
     "cartridge-gg/ci-policy"
   ],

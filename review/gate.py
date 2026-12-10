@@ -7,7 +7,8 @@ through the GitHub API with a read-only token.
   classify  decide whether a human must approve (route=human) or the model
             may review (route=model); write the diff for the model
   approved  exit 0 if a listed approver, other than the author, approved the
-            current head commit
+            current head commit, or a listed approver (the author included)
+            overrode the gate for that commit in a comment
   verdict   exit 0 only if the model's JSON says {"verdict": "pass"}
 """
 import json
@@ -122,6 +123,33 @@ def approved_by(reviews, author, head_sha, policy):
     )
 
 
+OVERRIDE = re.compile(r"^/security-override ([0-9a-f]{40})(?:[ \t]+\S.*)?$")
+
+
+def overridden_by(comments, head_sha, policy):
+    """Approvers who overrode the gate for the current head in a comment.
+
+    The comment's first line is `/security-override <full commit sha>`, with
+    an optional reason after it. Unlike an approving review, the author's own
+    comment counts: GitHub lets nobody approve their own pull request, so
+    without this a listed approver's change could only be passed by another.
+    A comment that was edited does not count (an administrator can edit
+    someone else's comment), and neither does one naming another commit, so a
+    later push needs a new override.
+    """
+    allowed = {a.lower() for a in policy["approvers"]}
+    who = set()
+    for c in comments:
+        user = ((c.get("user") or {}).get("login") or "").lower()
+        if user not in allowed or c.get("created_at") != c.get("updated_at"):
+            continue
+        lines = (c.get("body") or "").replace("\r\n", "\n").split("\n")
+        m = OVERRIDE.match(lines[0].rstrip())
+        if m and m.group(1) == head_sha:
+            who.add(user)
+    return sorted(who)
+
+
 def model_passes(text):
     try:
         data = json.loads(text)
@@ -231,9 +259,16 @@ def main():
         if who:
             summary("Passed: approved at the current commit by " + ", ".join(who))
             sys.exit(0)
+        comments = gh_list("repos/%s/issues/%s/comments" % (repo, number))
+        who = overridden_by(comments, pr["head"]["sha"], policy)
+        if who:
+            summary("Passed: **overridden** for commit %s by %s, in a comment on the pull request. "
+                    "No second person reviewed this change." % (pr["head"]["sha"], ", ".join(who)))
+            sys.exit(0)
         summary("Blocked: this change needs an approval of its current commit from a designated approver "
-                "(the PR_REVIEW_APPROVERS organisation variable; %d listed), who is not the author. "
-                "After approving, re-run this job." % len(policy["approvers"]))
+                "(the PR_REVIEW_APPROVERS organisation variable; %d listed), who is not the author, "
+                "or an override from a designated approver: a comment whose first line is "
+                "`/security-override %s`. Then re-run this job." % (len(policy["approvers"]), pr["head"]["sha"]))
         sys.exit(1)
     else:
         sys.exit("unknown command " + cmd)

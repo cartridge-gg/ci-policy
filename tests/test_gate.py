@@ -36,7 +36,8 @@ checks = {
  'script with no patch -> human': route([F('tools/run.py', patch=None, status='added')]) == 'human',
  'pure rename no patch -> model': route([F('b.ts', patch=None, status='renamed', changes=0, previous_filename='a.ts')]) == 'model',
  'removed file -> model': route([F('a.ts', patch=None, status='removed')]) == 'model',
- 'huge diff -> human': route([F('a.ts')], n=10**6) == 'human',
+ 'large diff alone -> model': route([F('a.ts')], n=10**6) == 'model',
+ 'diff past the model limit -> human': route([F('a.ts')], n=3*10**6) == 'human',
 }
 R = lambda u, s, c='h1': dict(user=dict(login=u), state=s, commit_id=c)
 ap = lambda reviews, author='someone', head='h1': gate.approved_by(reviews, author, head, P)
@@ -62,6 +63,24 @@ checks.update({
  'queue ref without refs/heads': q('gh-readonly-queue/release/v2/pr-7-' + S40) == '7',
  'non-queue ref -> none': q('refs/heads/pr-123-' + S40) is None,
  'short sha -> none': q('gh-readonly-queue/main/pr-1-abc') is None,
+})
+H = 'b' * 40
+C = lambda user, body, edited=False: dict(user=dict(login=user), body=body, created_at='t1', updated_at='t2' if edited else 't1')
+ov = lambda comments, head=H: gate.overridden_by(comments, head, P)
+checks.update({
+ 'override by approver': ov([C('owner-one', '/security-override ' + H)]) == ['owner-one'],
+ 'override login case-insensitive': ov([C('OWNER-TWO', '/security-override ' + H)]) == ['owner-two'],
+ 'override with reason': ov([C('owner-one', '/security-override ' + H + ' reconciles what is serving\nmore')]) == ['owner-one'],
+ 'override with CRLF': ov([C('owner-one', '/security-override ' + H + '\r\nwhy')]) == ['owner-one'],
+ 'override by non-approver ignored': ov([C('someone', '/security-override ' + H)]) == [],
+ 'override for another commit ignored': ov([C('owner-one', '/security-override ' + S40)]) == [],
+ 'override with short sha ignored': ov([C('owner-one', '/security-override ' + H[:12])]) == [],
+ 'override not on first line ignored': ov([C('owner-one', 'ok\n/security-override ' + H)]) == [],
+ 'override quoted ignored': ov([C('owner-one', '> /security-override ' + H)]) == [],
+ 'override with sha glued to text ignored': ov([C('owner-one', '/security-override ' + H + 'x')]) == [],
+ 'edited comment ignored': ov([C('owner-one', '/security-override ' + H, edited=True)]) == [],
+ 'no user ignored': ov([dict(user=None, body='/security-override ' + H, created_at='t', updated_at='t')]) == [],
+ 'no approvers, no override': gate.overridden_by([C('owner-one', '/security-override ' + H)], H, dict(approvers=[])) == [],
 })
 bad = [k for k, v in checks.items() if not v]
 print(len(checks) - len(bad), 'of', len(checks), 'passed'); print('FAILED:', bad) if bad else None
