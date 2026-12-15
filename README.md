@@ -1,11 +1,17 @@
 # ci-policy
 
 The pull request security gate for `cartridge-gg`. An organisation ruleset
-requires `.github/workflows/pr-security-review.yml` to pass on every default
-branch. Where the branch has a merge queue, the gate runs when a pull request
+requires `.github/workflows/pr-security-review.yml` to pass on the default
+branch of each covered repository. Where the branch has a merge queue, the gate runs when a pull request
 enters the queue, once per entry; where it has none, it runs on the pull
 request at each push. It runs from this repository, so a pull request cannot change it, and
 it never checks out or runs the pull request's code.
+
+The workflow loads the review files through the composite action on protected
+`main`. GitHub Actions sharing must allow access from covered repositories.
+The calling repository's token cannot check out a nonpublic policy repository.
+The runner resolves the action separately from the workflow, so keep policy
+changes compatible with the previous workflow while runs are in flight.
 
 ## What it does
 
