@@ -1,7 +1,7 @@
 name: pr-security-review
 
-# Required on every default branch by an organisation ruleset. It runs from
-# this repository at a fixed ref, so a pull request cannot change it.
+# Required on selected default branches by an organisation ruleset. It runs from
+# this repository on protected main, so a pull request cannot change it.
 # It never checks out or executes the pull request's code.
 # Where the base branch has a merge queue, the review runs once per queue
 # entry and the pull request's own run passes without reviewing. Where it has
@@ -34,14 +34,10 @@ jobs:
       REPO: ${{ github.repository }}
       APPROVERS: ${{ vars.PR_REVIEW_APPROVERS }}
     steps:
-      - name: Check out the policy (never the pull request)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: cartridge-gg/ci-policy
-          # The commit this workflow file was read from, so the script and the
-          # workflow always come from the same version of this repository.
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
+      # Actions can load a shared action from this protected branch. The
+      # caller's GITHUB_TOKEN cannot check out a nonpublic policy repository.
+      - name: Load the policy (never the pull request)
+        uses: cartridge-gg/ci-policy@main
 
       - name: Where to review
         id: where

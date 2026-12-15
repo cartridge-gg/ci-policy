@@ -1,0 +1,9 @@
+name: Load review policy
+description: Copy the trusted review files into an empty runner workspace
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        mkdir review
+        cp -R "$GITHUB_ACTION_PATH/review/." review/
