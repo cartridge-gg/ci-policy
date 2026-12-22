@@ -89,6 +89,12 @@ checks.update({
  'sensitive and unreviewable -> approver, still listed': gate.classify([F(W, patch='+      id-token: write'), F('tools/run.py', patch=None, status='added')], 100, P, 'cartridge-gg/agent')[0::2] == ('approver', [W]),
  'policy repo: approver even when nothing is sensitive': gate.classify([F('README.md')], 100, P, 'cartridge-gg/ci-policy')[0] == 'approver',
 })
+checks.update({
+ 'notes do not turn a pass into a block': gate.model_passes('{"verdict":"pass","reasons":[],"notes":["wide role"]}')[0] is True,
+ 'notes do not turn a block into a pass': gate.model_passes('{"verdict":"block","reasons":["x"],"notes":["y"]}')[0] is False,
+ 'notes are read': gate.model_notes('{"verdict":"pass","reasons":[],"notes":["wide role"," ",3]}') == ['wide role'],
+ 'no notes, bad notes, no JSON': [gate.model_notes(t) for t in ('{"verdict":"pass"}', '{"notes":"x"}', '["pass"]', '')] == [[], [], [], []],
+})
 bad = [k for k, v in checks.items() if not v]
 print(len(checks) - len(bad), 'of', len(checks), 'passed'); print('FAILED:', bad) if bad else None
 sys.exit(1 if bad else 0)
