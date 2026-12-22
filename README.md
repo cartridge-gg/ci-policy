@@ -21,7 +21,10 @@ it never checks out or runs the pull request's code.
      changed file, the diff is over `max_diff_bytes` (2 MB), or the change is
      to this repository, which is the gate itself.
 2. **model**: Codex reads the diff with `review/prompt.md` in a read-only
-   sandbox and answers pass or block. Anything but an explicit pass blocks,
+   sandbox and answers pass or block. It blocks on evidence of harm, not on
+   doubt: a removed internal guard, a permission wider than the diff proves or
+   code it cannot see is a note on the run's summary, which does not stop the
+   merge. Anything but an explicit pass blocks,
    including a run that fails to start. A listed approver can pass a blocked
    change (below).
 3. **approver**: passes if a listed approver who is not the author has

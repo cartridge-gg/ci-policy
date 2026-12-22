@@ -85,9 +85,10 @@ jobs:
               "type": "object",
               "properties": {
                 "verdict": { "type": "string", "enum": ["pass", "block"] },
-                "reasons": { "type": "array", "items": { "type": "string" } }
+                "reasons": { "type": "array", "items": { "type": "string" } },
+                "notes": { "type": "array", "items": { "type": "string" } }
               },
-              "required": ["verdict", "reasons"],
+              "required": ["verdict", "reasons", "notes"],
               "additionalProperties": false
             }
 

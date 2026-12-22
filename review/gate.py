@@ -166,6 +166,15 @@ def model_passes(text):
     return True, "the model found nothing malicious"
 
 
+def model_notes(text):
+    """The model's concerns that do not stop the merge."""
+    try:
+        notes = json.loads(text).get("notes")
+    except (ValueError, TypeError, AttributeError):
+        return []
+    return [n for n in notes if isinstance(n, str) and n.strip()] if isinstance(notes, list) else []
+
+
 def pr_number_from_queue_ref(ref):
     """The pull request a merge queue entry is for.
 
@@ -226,8 +235,12 @@ def main():
     cmd = sys.argv[1]
     policy = load_policy()
     if cmd == "verdict":
-        ok, why = model_passes(open(sys.argv[2]).read() if len(sys.argv) > 2 else os.environ.get("MODEL_OUTPUT", ""))
+        text = open(sys.argv[2]).read() if len(sys.argv) > 2 else os.environ.get("MODEL_OUTPUT", "")
+        ok, why = model_passes(text)
         summary(("Passed: " if ok else "Blocked: ") + why)
+        notes = model_notes(text)
+        if notes:
+            summary("Notes, which do not block:\n" + "\n".join("- " + " ".join(n.split()) for n in notes))
         sys.exit(0 if ok else 1)
     if cmd == "where":
         # Review in the merge queue where the base branch has one; otherwise
